@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>差压液位计算 v1.1.0</title>
+    <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+    <!-- 顶部应用栏 -->
+    <header class="topbar">
+        <div class="brand">
+            <div class="brand-icon" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="4" y="3" width="16" height="18" rx="3"></rect>
+                    <path d="M4 13h16"></path>
+                    <path d="M9 8h6"></path>
+                    <circle cx="12" cy="17" r="1.5" fill="currentColor"></circle>
+                </svg>
+            </div>
+            <div class="brand-text">
+                <div class="brand-title">差压液位计算 <span class="ver-pill">v1.1.0</span></div>
+                <div class="brand-sub">量程 · 零点迁移 · 静压防汽化核验 · 工程计算书</div>
+            </div>
+        </div>
+
+        <nav class="nav-tabs" role="tablist">
+            <button class="nav-tab active" data-tab="calculator" role="tab">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="2" width="16" height="20" rx="2"></rect><line x1="8" y1="6" x2="16" y2="6"></line><line x1="8" y1="11" x2="10" y2="11"></line><line x1="14" y1="11" x2="16" y2="11"></line><line x1="8" y1="15" x2="10" y2="15"></line><line x1="14" y1="15" x2="16" y2="15"></line></svg>
+                <span>参数计算</span>
+            </button>
+            <button class="nav-tab" data-tab="history" role="tab">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"></circle><polyline points="12 7 12 12 15 15"></polyline></svg>
+                <span>计算历史</span>
+                <span class="nav-count" id="historyCount">0</span>
+            </button>
+        </nav>
+
+        <div class="topbar-meta">
+            <span class="const-chip">g = 9.80665 m/s²</span>
+            <span class="const-chip">P<sub>atm</sub> = 101.325 kPa</span>
+        </div>
+    </header>
+
+    <main class="app-main">
+        <!-- 参数计算双栏工作区 -->
+        <section id="calculator-panel" class="workspace">
+            <!-- 左侧：参数输入区 -->
+            <div class="pane pane-left">
+                <!-- 模式选择 -->
+                <div class="mode-switch">
+                    <button type="button" class="mode active" data-mode="flange">
+                        <span class="mode-title">隔膜双法兰</span>
+                        <span class="mode-caption">密闭 · 毛细管填充液</span>
+                    </button>
+                    <button type="button" class="mode" data-mode="single-flange">
+                        <span class="mode-title">隔膜单法兰</span>
+                        <span class="mode-caption">敞口 / 密闭气相引压</span>
+                    </button>
+                    <button type="button" class="mode" data-mode="impulse">
+                        <span class="mode-title">引压管</span>
+                        <span class="mode-caption">湿式 / 干式负压侧</span>
+                    </button>
+                </div>
+
+                <!-- 单法兰细分工况 -->
+                <div id="singleFlangeOptions" class="card submode-card hidden">
+                    <div class="card-head-mini">单法兰安装与容器工况</div>
+                    <div class="submode-switch">
+                        <button type="button" class="submode active" data-sftype="open-vented">
+                            <strong>敞口 / 常压容器</strong>
+                            <span>低压侧通大气，操作压力恒为 0</span>
+                        </button>
+                        <button type="button" class="submode" data-sftype="closed-gas-leg">
+                            <strong>密闭带压容器</strong>
+                            <span>低压侧接气相引压管，输入 Δh 与操作压力</span>
+                        </button>
+                    </div>
+                    <div class="switch-row compact">
+                        <div class="switch-copy">
+                            <strong>高压侧采用毛细管远传安装</strong>
+                            <small>关闭为直装（无毛细管，hH = 0，无需填写填充液密度）</small>
+                        </div>
+                        <label class="toggle">
+                            <input type="checkbox" id="singleFlangeRemote" />
+                            <span class="slider"></span>
+                        </label>
+                    </div>
+                </div>
+
+                <!-- 错误提示条 -->
+                <div id="error-banner" class="error-banner hidden"></div>
+
+                <!-- 卡片 1：仪表位号与设备信息 -->
+                <div class="card">
+                    <div class="card-header">
+                        <span class="card-title">仪表信息</span>
+                        <span class="card-tag">选填 · 用于计算书与历史归档</span>
+                    </div>
+                    <div class="grid-2">
+                        <div class="field">
+                            <label for="tagNo">仪表位号</label>
+                            <div class="input-wrap">
+                                <input type="text" id="tagNo" placeholder="例如 LT-1001" maxlength="40" />
+                                <span class="input-unit">Tag</span>
+                            </div>
+                        </div>
+                        <div class="field">
+                            <label for="mediumName">设备 / 介质名称</label>
+                            <div class="input-wrap no-unit">
+                                <input type="text" id="mediumName" placeholder="例如 脱硫塔 / 循环水" maxlength="60" />
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 卡片 2：介质与液位 -->
+                <div class="card">
+                    <div class="card-header">
+                        <span class="card-title">介质与液位参数</span>
+                        <span class="card-tag">Δh 向上为正 · hH 变送器低于取压口为正</span>
+                    </div>
+                    <div class="grid-2">
+                        <div class="field">
+                            <label for="processDensity">介质密度 ρ<sub>介质</sub></label>
+                            <div class="input-wrap">
+                                <input type="number" id="processDensity" step="any" placeholder="1000" />
+                                <span class="input-unit">kg/m³</span>
+                            </div>
+                        </div>
+                        <div class="field" id="gasDensityField">
+                            <label for="gasDensity">气相/轻相密度 ρ<sub>气</sub> <span class="opt">选填</span></label>
+                            <div class="input-wrap">
+                                <input type="number" id="gasDensity" step="any" placeholder="0" />
+                                <span class="input-unit">kg/m³</span>
+                            </div>
+                            <small>常规填 0；高压气相或液-液界面填轻相密度</small>
+                        </div>
+                        <div class="field">
+                            <label for="minLevel">最小液位 h<sub>0</sub></label>
+                            <div class="input-wrap">
+                                <input type="number" id="minLevel" step="any" placeholder="0.00" />
+                                <span class="input-unit">m</span>
+                            </div>
+                            <small id="minLevelHelp">相对高压取压口</small>
+                        </div>
+                        <div class="field">
+                            <label for="levelSpan">液位跨度 H</label>
+                            <div class="input-wrap">
+                                <input type="number" id="levelSpan" step="any" placeholder="2.00" />
+                                <span class="input-unit">m</span>
+                            </div>
+                            <small id="levelSpanHelp">最大液位 − 最小液位</small>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 卡片 3：取压与液柱 -->
+                <div class="card">
+                    <div class="card-header">
+                        <span class="card-title">取压口与引压液柱</span>
+                    </div>
+                    <div class="grid-2">
+                        <div class="field" id="tapGapField">
+                            <label for="tapGap">高低取压口高差 Δh</label>
+                            <div class="input-wrap">
+                                <input type="number" id="tapGap" step="any" placeholder="2.50" />
+                                <span class="input-unit">m</span>
+                            </div>
+                            <small>低压口相对高压口的垂直高度</small>
+                        </div>
+                        <div class="field" id="hpColumnField">
+                            <label for="hpColumn">高压侧液柱 h<sub>H</sub></label>
+                            <div class="input-wrap">
+                                <input type="number" id="hpColumn" step="any" placeholder="1.00" />
+                                <span class="input-unit">m</span>
+                            </div>
+                            <small id="hpColumnHelp">变送器高于高压口时填负数</small>
+                        </div>
+                        <div class="field span-2" id="hpColumnStatic" style="display:none;">
+                            <label>高压侧液柱 h<sub>H</sub></label>
+                            <div class="static-pill">0.00 m — 直装单法兰，无毛细管液柱</div>
+                        </div>
+                        <div class="field span-2" id="fillDensityField">
+                            <label for="fillDensity">毛细管填充液密度 ρ<sub>H</sub></label>
+                            <div class="input-wrap">
+                                <input type="number" id="fillDensity" step="any" placeholder="950" />
+                                <span class="input-unit">kg/m³</span>
+                            </div>
+                            <small id="fillDensityHelp">高、低压侧采用相同填充液</small>
+                        </div>
+                        <div class="field span-2" id="isolDensityField" style="display:none;">
+                            <label for="isolDensity">高压侧引压液/隔离液密度 ρ<sub>H</sub></label>
+                            <div class="input-wrap">
+                                <input type="number" id="isolDensity" step="any" placeholder="1000" />
+                                <span class="input-unit">kg/m³</span>
+                            </div>
+                            <small>无隔离罐时可填冷却后的工艺介质密度</small>
+                        </div>
+                    </div>
+
+                    <div class="switch-row" id="condensateSwitchRow" style="display:none;">
+                        <div class="switch-copy">
+                            <strong>负压侧存在冷凝液（湿式负压侧）</strong>
+                            <small>关闭后按干式负压侧处理，低压液柱压力取 0</small>
+                        </div>
+                        <label class="toggle">
+                            <input type="checkbox" id="condensateEnabled" checked />
+                            <span class="slider"></span>
+                        </label>
+                    </div>
+
+                    <div class="field mt-12" id="condensateDensityField" style="display:none;">
+                        <label for="condensateDensity">负压侧冷凝液密度 ρ<sub>L</sub></label>
+                        <div class="input-wrap">
+                            <input type="number" id="condensateDensity" step="any" placeholder="998" />
+                            <span class="input-unit">kg/m³</span>
+                        </div>
+                        <small>冷凝液柱高度按 h<sub>L</sub> = h<sub>H</sub> + Δh 计算</small>
+                    </div>
+                </div>
+
+                <!-- 卡片 4：膜片与本体静压核验 -->
+                <div class="card" id="staticSection">
+                    <div class="card-header">
+                        <span class="card-title">膜片与本体静压核验</span>
+                        <span class="card-tag">表压下限 −101.325 kPa(g)</span>
+                    </div>
+                    <div class="field" id="operatingPressureField">
+                        <label for="operatingPressure">设备操作压力 P<sub>操作</sub></label>
+                        <div class="input-wrap">
+                            <input type="number" id="operatingPressure" step="any" placeholder="200" />
+                            <span class="input-unit">kPa(g)</span>
+                        </div>
+                        <small>设备顶部气相表压（真空工况填负值）</small>
+                    </div>
+                    <div class="field" id="operatingPressureStatic" style="display:none;">
+                        <label>设备操作压力 P<sub>操作</sub></label>
+                        <div class="static-pill">0.000 kPa(g) — 敞口常压容器（通大气）</div>
+                    </div>
+                    <div class="grid-2 mt-12">
+                        <div class="field">
+                            <label for="staticMin">允许静压下限</label>
+                            <div class="input-wrap">
+                                <input type="number" id="staticMin" step="any" placeholder="-100" />
+                                <span class="input-unit">kPa(g)</span>
+                            </div>
+                        </div>
+                        <div class="field">
+                            <label for="staticMax">允许静压上限</label>
+                            <div class="input-wrap">
+                                <input type="number" id="staticMax" step="any" placeholder="1000" />
+                                <span class="input-unit">kPa(g)</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 底部主操作栏 -->
+                <div class="action-bar">
+                    <button type="button" class="btn secondary" id="loadExample">载入示例</button>
+                    <button type="button" class="btn primary" id="calculate">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="20 6 9 17 4 12"></polyline></svg>
+                        <span>开始计算</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- 右侧：实时示意图 + 计算结果与计算书导出区 -->
+            <div class="pane pane-right">
+                <!-- 动态安装示意图卡片 -->
+                <div class="card schematic-card">
+                    <div class="card-header">
+                        <span class="card-title">安装与正负约定示意图</span>
+                        <span class="card-tag" id="schematicModeTag">隔膜双法兰</span>
+                    </div>
+                    <div id="schematic-container" class="schematic-body"></div>
+                </div>
+
+                <!-- 未计算占位卡片 -->
+                <div id="result-placeholder" class="card placeholder-card">
+                    <div class="placeholder-icon">
+                        <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="8" y1="13" x2="16" y2="13"></line><line x1="8" y1="17" x2="13" y2="17"></line></svg>
+                    </div>
+                    <div class="placeholder-title">等待计算</div>
+                    <div class="placeholder-desc">在左侧核对工况参数并点击「开始计算」，此处将即时生成调校范围、静压防汽化核验表、完整分步推导及可导出的 A4 工程计算书。</div>
+                </div>
+
+                <!-- 计算结果容器 -->
+                <div id="result-section" class="result-section hidden"></div>
+            </div>
+        </section>
+
+        <!-- 计算历史页 -->
+        <section id="history-panel" class="history-page hidden">
+            <div class="history-toolbar">
+                <div>
+                    <h2>本机计算历史</h2>
+                    <p>自动保存最近 20 次计算（含位号、工况配置与输入参数）</p>
+                </div>
+                <div class="history-tools">
+                    <div class="search-wrap">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+                        <input type="text" id="historySearch" placeholder="按位号、介质或模式筛选..." />
+                    </div>
+                    <button type="button" class="btn secondary small" id="clearHistory">清空全部</button>
+                </div>
+            </div>
+            <div id="history-list" class="history-grid"></div>
+        </section>
+    </main>
+
+    <div id="toast" class="toast hidden"></div>
+
+    <script src="../level-calculator.js"></script>
+    <script src="../report-generator.js"></script>
+    <script src="renderer.js"></script>
+</body>
+</html>
